@@ -20,7 +20,7 @@ const items=[
 ];
 const review={id:'ui-review',team_id:'team-6',title:'مراجعة الأرشفة والحسابات',status:'sent',created_at:'2026-11-08T12:00:00Z',updated_at:'2026-11-08T12:00:00Z',notification_revision:1,seen_revision:1,items};
 try{
-  const context=await browser.newContext({viewport:{width:1440,height:1100}});
+  const context=await browser.newContext({viewport:{width:1440,height:1100},permissions:['clipboard-read','clipboard-write']});
   context.setDefaultTimeout(15000);
   const page=await context.newPage();
   page.on('pageerror',error=>errors.push(error.message));
@@ -42,6 +42,8 @@ try{
   await page.getByRole('button',{name:review.title,exact:true}).click();
   await page.locator('.qa-detail .qa-finding').first().waitFor();
   assert.equal(await page.locator('.qa-finding').count(),4);
+  await page.getByRole('button',{name:'نسخ رابط المراجعة واتساب',exact:true}).click();
+  await page.locator('[data-copy-status]').getByText('تم نسخ رابط المراجعة',{exact:true}).waitFor();
   await page.screenshot({path:path.join(output,'quality-redesign-desktop.png'),fullPage:true});
   await page.getByRole('tab',{name:/بانتظار الاعتماد/}).click();
   assert.equal(await page.locator('.qa-finding').count(),1);

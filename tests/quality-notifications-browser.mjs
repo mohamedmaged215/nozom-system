@@ -147,9 +147,16 @@ try{
   await reviewer.getByRole('button',{name:'دخول',exact:true}).click();
   await reviewer.getByRole('button',{name:review.title,exact:true}).click();
   await reviewer.getByText('تمت المشاهدة',{exact:true}).waitFor();
-  const wa=new URL(await reviewer.getByRole('link',{name:'تنبيه عبر واتساب'}).getAttribute('href'));
-  assert.equal(wa.pathname,'/201000000000');
-  const text=wa.searchParams.get('text');assert.ok(text.includes('qualityToken='));assert.ok(text.includes('qualityReview='));
+  await reviewer.evaluate(()=>{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedReviewLink=text;}}});
+  });
+  await reviewer.getByRole('button',{name:'نسخ رابط المراجعة واتساب',exact:true}).click();
+  await reviewer.locator('[data-copy-status]').getByText('تم نسخ رابط المراجعة',{exact:true}).waitFor();
+  const link=new URL(await reviewer.evaluate(()=>copiedReviewLink));
+  assert.equal(link.pathname,'/employee.html');
+  assert.equal(link.searchParams.get('teamId'),'team-a');
+  assert.equal(new URLSearchParams(link.hash.slice(1)).get('qualityToken'),token);
+  assert.equal(new URLSearchParams(link.hash.slice(1)).get('qualityReview'),review.id);
   assert.deepEqual(errors,[]);
   console.log('Notification browser checks passed: custom MP3 decoding, playback, mute, cached audio, no duplicate alerts, personal link, bell, read sync, replies, employee isolation, old-link activation, WhatsApp.');
 }finally{await browser.close();}

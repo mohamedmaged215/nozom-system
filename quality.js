@@ -46,6 +46,7 @@
     let dirty = false;
     let busy = false;
     let disposed=false;
+    let copyTimer=null;
     let currentWork=Promise.resolve();
     let delivery={supervisors:[],contacts:[]};
     let teamFilter = '';
@@ -76,7 +77,8 @@
     }
     function frame(content) {
       if(disposed)return;
-      root.innerHTML = `<div data-error class="qa-error" role="alert"></div>${content}`;
+      global.clearTimeout(copyTimer);
+      root.innerHTML = `<div data-error class="qa-error" role="alert"></div><div data-copy-status class="qa-copy-status" role="status" aria-live="polite"></div>${content}`;
       icons();
     }
     function actionMenu(label,content){
@@ -112,14 +114,39 @@
         <div class="qa-editor-head"><label for="qa-contact-phone">رقم واتساب المشرف بكود الدولة</label><input id="qa-contact-phone" name="phone" type="tel" dir="ltr" autocomplete="tel" maxlength="30" value="${escape(phone)}" placeholder="+9665xxxxxxxx"></div>
         <button class="qa-primary" type="submit">${icon('save')}حفظ الرقم</button><div class="qa-message" data-contact-message role="status"></div></form>`);
     }
-    function whatsapp() {
+    function copyLinkButton() {
       const supervisor=delivery.supervisors.find(s=>s.team_id===review.team_id);
-      const phone=delivery.contacts.find(c=>c.team_id===review.team_id)?.phone;
       if(!supervisor)return '<span class="qa-message">لا يوجد مشرف نشط لهذا التيم</span>';
-      if(!phone)return `<button data-action="contacts" data-team="${escape(review.team_id)}">${icon('message-circle')}إضافة رقم المشرف</button>`;
-      const text=`وصلتك مراجعة جودة بعنوان «${review.title}» لتيم ${teamName(review.team_id)}، تشمل ${review.items.length} ملاحظات. برجاء الدخول للاطلاع والمتابعة:\n${supervisorUrl(supervisor,review.id)}`;
-      const url=`https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
-      return `<a class="qa-button qa-whatsapp" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${icon('message-circle')}تنبيه عبر واتساب</a>`;
+      return `<button class="qa-copy-link" data-action="copy-review-link">${icon('copy')}نسخ رابط المراجعة واتساب</button>`;
+    }
+    async function copyReviewLink() {
+      global.clearTimeout(copyTimer);
+      root.querySelector('[data-copy-status]').textContent='';
+      error('');
+      const supervisor=delivery.supervisors.find(s=>s.team_id===review.team_id);
+      if(!supervisor)throw new Error('لا يوجد مشرف نشط لهذا التيم');
+      const url=supervisorUrl(supervisor,review.id);
+      let copied=false;
+      try{
+        if(global.navigator.clipboard?.writeText){await global.navigator.clipboard.writeText(url);copied=true;}
+      }catch{}
+      if(!copied){
+        // Older browsers can still copy a temporary selected text field.
+        const previousFocus=document.activeElement;
+        const input=document.createElement('textarea');
+        input.value=url;input.readOnly=true;input.tabIndex=-1;
+        input.style.cssText='position:fixed;inset:0;width:1px;height:1px;opacity:0;pointer-events:none';
+        document.body.append(input);
+        try{input.select();copied=document.execCommand('copy');}catch{}
+        finally{input.remove();previousFocus?.focus({preventScroll:true});}
+      }
+      if(!copied)throw new Error('تعذر نسخ رابط المراجعة. تحقق من إذن الحافظة في المتصفح وحاول مرة أخرى.');
+      if(disposed)return;
+      error('');
+      const status=root.querySelector('[data-copy-status]');
+      status.textContent='تم نسخ رابط المراجعة';
+      global.clearTimeout(copyTimer);
+      copyTimer=global.setTimeout(()=>{status.textContent='';},3000);
     }
     function list() {
       review=null;
@@ -205,7 +232,7 @@
         <div class="qa-review-nav"><button class="qa-back" data-action="back">${icon('arrow-right')}رجوع</button><span>مراجعات الجودة</span></div>
         <header class="qa-review-header"><div class="qa-review-identity"><h2>${escape(review.title)}</h2>
           <div class="qa-review-meta"><span>${icon('users')}${escape(teamName(review.team_id))}</span><span>${icon('calendar-days')}<time class="qa-date" dir="ltr" datetime="${escape(review.created_at)}">${date(review.created_at)}</time></span>${readStatus(review)}</div></div>
-          <div class="qa-review-tools${writer()?'':' qa-reader-tools'}">${writer()?`<button class="qa-primary" data-action="append-finding">${icon('plus')}إضافة ملاحظة</button>${whatsapp()}`:''}
+          <div class="qa-review-tools${writer()?'':' qa-reader-tools'}">${writer()?`<button class="qa-primary" data-action="append-finding">${icon('plus')}إضافة ملاحظة</button>${copyLinkButton()}`:''}
           <button class="qa-icon" data-action="reload" title="تحديث" aria-label="تحديث">${icon('refresh-cw')}</button>${actionMenu('خيارات المراجعة',reviewMenu)}</div>
         </header>
         <div class="qa-review-overview"><div class="qa-review-tabs" role="tablist" aria-label="حالات الملاحظات">
@@ -297,6 +324,7 @@
         root.querySelector('[role=tab][aria-selected=true]')?.focus({preventScroll:true});
       }
       else if(action==='contacts'){contacts(button.dataset.team);}
+      else if(action==='copy-review-link'){work(copyReviewLink);}
       else if(action==='contacts-back'){if(review)detail();else list();}
       else if(action==='edit-review' || action==='edit-finding' || action==='append-finding'){
         findingFilter='all';
@@ -364,7 +392,7 @@
       async refresh(){if(dirty)return;await work(async()=>{await fetchList();if(initialReviewId){const id=initialReviewId;initialReviewId=null;await open(id);}else if(review)await open(review.id);else list();});},
       async openReview(id){await currentWork;if(dirty && !global.confirm('يوجد تعديل غير محفوظ. هل تريد فتح المراجعة؟'))return;findingFilter='all';await work(async()=>{await fetchList();await open(id);});},
       exportExcel,
-      destroy(){disposed=true;dirty=false;global.removeEventListener('beforeunload',beforeUnload);document.removeEventListener('click',outsideMenus);root.replaceChildren();},
+      destroy(){disposed=true;dirty=false;global.clearTimeout(copyTimer);global.removeEventListener('beforeunload',beforeUnload);document.removeEventListener('click',outsideMenus);root.replaceChildren();},
       hasUnsavedChanges:()=>dirty
     };
     api.ready=api.refresh();

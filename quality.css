@@ -21,6 +21,8 @@
 .qa-filters{display:grid;grid-template-columns:minmax(180px,280px) minmax(160px,220px);gap:12px;margin:20px 0}
 .qa-error{color:#ffb4ad;border-inline-start:3px solid #e8756b;padding:10px 12px;margin:12px 0;white-space:pre-wrap}
 .qa-error:empty{display:none}
+.qa-copy-status{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2000;max-width:calc(100vw - 28px);padding:10px 16px;border:1px solid #50836c;border-radius:6px;background:#20392f;color:#d5f2e2;text-align:center;overflow-wrap:anywhere;pointer-events:none;box-shadow:0 4px 16px #0004}
+.qa-copy-status:empty{display:none}
 .qa-notifier{margin:12px 0 20px}
 .qa-notification-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #45413d}
 .qa-notification-bar h3{margin-inline-end:auto}
@@ -92,8 +94,8 @@
 .qa-review-meta .qa-badge[data-status=closed]{color:#a7d5bf;background:#22372f}
 .qa-review-meta .qa-badge[data-status=open]{background:#393022;color:#e8c38c}
 .qa-review-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.qa-detail .qa-whatsapp{background:#20392f;color:#b9e9ce;border-color:#315a47;font-weight:600}
-.qa-detail .qa-whatsapp:hover{background:#2a4a3c;border-color:#63ab85}
+.qa-detail .qa-copy-link{background:#20392f;color:#b9e9ce;border-color:#315a47;font-weight:600;white-space:normal}
+.qa-detail .qa-copy-link:hover{background:#2a4a3c;border-color:#63ab85}
 .qa-detail .qa-review-tools>.qa-icon{background:transparent;border-color:#3b424b;color:#aeb9c6}
 .qa-review-overview{display:flex;gap:30px;align-items:center;justify-content:space-between;padding:18px 0;border-block:1px solid #343b44;margin-bottom:28px}
 .qa-review-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;flex:1;min-width:0}
@@ -170,8 +172,9 @@
 @media(max-width:760px){
   .qa-review-header{gap:16px;align-items:stretch;margin-bottom:20px}
   .qa-review-identity{flex-basis:100%}
-  .qa-review-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 36px 36px;width:100%;gap:7px;align-items:center}
-  .qa-review-tools>.qa-primary,.qa-review-tools>.qa-whatsapp{min-height:48px;padding:6px 8px}
+  .qa-review-tools{display:grid;grid-template-columns:minmax(0,1fr) 36px 36px;width:100%;gap:7px;align-items:center}
+  .qa-review-tools>.qa-primary,.qa-review-tools>.qa-copy-link{min-height:48px;padding:6px 8px}
+  .qa-review-tools>.qa-copy-link{grid-column:1/-1;grid-row:2}
   .qa-review-tools>.qa-icon,.qa-review-tools>.qa-menu{justify-self:end}
   .qa-review-tools.qa-reader-tools{display:flex;justify-content:flex-end}
   .qa-review-overview{flex-wrap:wrap;gap:16px;padding:15px 0;margin-bottom:22px}

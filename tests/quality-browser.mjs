@@ -15,7 +15,7 @@ const fixture = {
   clients:[{id:'client-a',name:'شركة الاختبار',team_id:'team-a'}],
   reviews:[]
 };
-const delivery={supervisors:[{employee_id:'sup-a',team_id:'team-a',name:'مشرف الاختبار',token:'test-portal-token'}],contacts:[{team_id:'team-a',phone:'966500000000'}]};
+const delivery={supervisors:[{employee_id:'sup-a',team_id:'team-a',name:'مشرف الاختبار',token:'test-portal-token'}],contacts:[]};
 let review;
 let revision=0;
 let deletionCalls=0;
@@ -109,7 +109,7 @@ async function noOverflow(page){
 }
 
 try {
-  const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
+  const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true,permissions:['clipboard-read','clipboard-write']});
   const page=await context.newPage();
   await setup(page);
   await page.locator('#qa-password').fill('test-only');
@@ -171,9 +171,36 @@ try {
   await page.getByRole('button',{name:'إرسال للمشرف'}).click();
   await page.locator('.qa-finding').first().waitFor();
   assert.equal(review.status,'sent');
-  const whatsapp=new URL(await page.getByRole('link',{name:'تنبيه عبر واتساب'}).getAttribute('href'));
-  assert.equal(whatsapp.hostname,'wa.me');
-  assert.ok(whatsapp.searchParams.get('text').includes('qualityReview='));
+  const copyButton=page.getByRole('button',{name:'نسخ رابط المراجعة واتساب',exact:true});
+  const pagesBeforeCopy=context.pages().length;
+  await copyButton.click();
+  await page.locator('[data-copy-status]').getByText('تم نسخ رابط المراجعة',{exact:true}).waitFor();
+  const copiedReview=new URL(await page.evaluate(()=>navigator.clipboard.readText()));
+  assert.ok(copiedReview.pathname.endsWith('/employee.html'));
+  assert.equal(copiedReview.searchParams.get('teamId'),'team-a');
+  assert.equal(new URLSearchParams(copiedReview.hash.slice(1)).get('qualityReview'),review.id);
+  assert.equal(new URLSearchParams(copiedReview.hash.slice(1)).get('qualityToken'),'test-portal-token');
+  assert.equal(context.pages().length,pagesBeforeCopy,'copy opened another tab');
+  assert.equal(await page.locator('a[href*="wa.me"]').count(),0,'copy still targets a WhatsApp number');
+  await page.evaluate(()=>{
+    window.nativeClipboardWrite=navigator.clipboard.writeText.bind(navigator.clipboard);
+    window.nativeCopyCommand=document.execCommand.bind(document);window.fallbackCopies=0;
+    navigator.clipboard.writeText=async()=>{throw new Error('Clipboard permission denied');};
+    document.execCommand=(...args)=>{fallbackCopies++;return nativeCopyCommand(...args);};
+  });
+  await copyButton.click();
+  await page.locator('[data-copy-status]').getByText('تم نسخ رابط المراجعة',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>fallbackCopies),1,'legacy clipboard fallback was not used');
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),copiedReview.href);
+  await page.evaluate(()=>{document.execCommand=()=>false;});
+  await copyButton.click();
+  await page.locator('[data-error]').getByText(/تعذر نسخ رابط المراجعة/).waitFor();
+  assert.equal(await page.locator('[data-copy-status]').textContent(),'','failed copy displayed a success message');
+  assert.equal(await page.locator('textarea[readonly]').count(),0,'temporary clipboard field was not removed');
+  await page.evaluate(()=>{navigator.clipboard.writeText=nativeClipboardWrite;document.execCommand=nativeCopyCommand;});
+  await copyButton.click();
+  await page.locator('[data-copy-status]').getByText('تم نسخ رابط المراجعة',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-error]').textContent(),'');
   assert.equal(await page.locator('form[data-reply]').count(),0,'reviewer can respond');
 
   const supervisor=await context.newPage();
