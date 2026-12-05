@@ -20,6 +20,8 @@ let review;
 let revision=0;
 let deletionCalls=0;
 let reviewDeletionCalls=0;
+let saveCalls=0;
+const bankCustom='مراجعة مستندات البنك <اختبار> وملف "التسوية"';
 function stamp(){return new Date(Date.UTC(2026,10,8,12,0,revision++)).toISOString();}
 const reviewId='10000000-0000-4000-8000-000000000001';
 const errors=[];
@@ -49,7 +51,12 @@ async function setup(page, file='quality.html') {
       case 'get':result=review;break;
       case 'save':
       case 'publish':
+        saveCalls++;
         assert.equal(payload.updated_at,review.updated_at);
+        payload.items.forEach(item=>{
+          assert.equal(Object.hasOwn(item,'custom'),false,'editor-only mode leaked into storage');
+          assert.notEqual(item.observation,'__custom_observation__','custom selector leaked into storage');
+        });
         review={...review,title:payload.title,status:request.p_action==='publish'?'sent':'draft',notification_revision:request.p_action==='publish'?1:0,updated_at:stamp(),
           items:payload.items.map((item,i)=>({...item,id:`20000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,client_name:'شركة الاختبار',status:'open',reply:'',updated_at:stamp()}))};
         fixture.reviews=[{...review,total:review.items.length,closed:0}];break;
@@ -113,15 +120,42 @@ try {
   await page.getByRole('button',{name:'بدء المراجعة'}).click();
   await page.getByRole('button',{name:'إضافة ملاحظة',exact:true}).click();
   await page.locator('#qa-client-0').selectOption('client-a');
-  await page.locator('#qa-category-0').selectOption('البنوك');
-  await page.locator('#qa-observation-0').selectOption('رصيد البنك غير مطابق');
+  for(const category of ['الأرشفة والمستندات','المبيعات والمشتريات','الإقرارات والضريبة','البنوك']){
+    await page.locator('#qa-category-0').selectOption(category);
+    assert.equal(await page.locator('#qa-observation-0 option').last().textContent(),'أسباب أخرى');
+    await page.locator('#qa-observation-0').selectOption({label:'أسباب أخرى'});
+    assert.equal(await page.locator('#qa-custom-0').isVisible(),true);
+    assert.equal(await page.locator('#qa-custom-0').getAttribute('required'),'');
+    await page.locator('#qa-custom-0').fill(`ملاحظة مكتوبة لقسم ${category}`);
+    await page.locator('#qa-details-0').fill('تفاصيل تبقى عند تغيير الملاحظة');
+    const preset=await page.locator('#qa-observation-0 option').nth(1).getAttribute('value');
+    await page.locator('#qa-observation-0').selectOption(preset);
+    assert.equal(await page.locator('#qa-custom-0').isVisible(),false);
+    assert.equal(await page.locator('#qa-custom-0').isDisabled(),true);
+    await page.locator('#qa-observation-0').selectOption({label:'أسباب أخرى'});
+    assert.equal(await page.locator('#qa-custom-0').inputValue(),`ملاحظة مكتوبة لقسم ${category}`);
+    assert.equal(await page.locator('#qa-details-0').inputValue(),'تفاصيل تبقى عند تغيير الملاحظة');
+  }
+  await page.locator('#qa-custom-0').fill('');
+  assert.equal(await page.locator('#qa-custom-0').evaluate(input=>input.validity.valueMissing),true);
+  await page.locator('#qa-custom-0').fill('   ');
+  await page.getByRole('button',{name:'حفظ المسودة',exact:true}).click();
+  await page.getByText('اكتب الملاحظة المطلوبة',{exact:true}).waitFor();
+  assert.equal(saveCalls,0,'blank custom note reached the API');
+  await page.locator('#qa-custom-0').fill('رصيد البنك غير مطابق');
   await page.locator('#qa-details-0').fill('رصيد كشف الحساب ١٩٣٧٫٤٧ مدين، والميزان ٢٨٣٩٫٩٢ مدين.');
   await page.getByRole('button',{name:'إضافة ملاحظة',exact:true}).click();
+  assert.equal(await page.locator('#qa-observation-0 option:checked').textContent(),'أسباب أخرى','custom mode lost when text matches a preset');
+  await page.locator('#qa-custom-0').fill(bankCustom);
   await page.locator('#qa-category-1').selectOption('أخرى');
+  assert.equal(await page.locator('#qa-observation-1 option:checked').textContent(),'أسباب أخرى');
   await page.locator('#qa-custom-1').fill('مراجعة المستندات المرسلة من العميل');
   await page.getByRole('button',{name:'حفظ المسودة',exact:true}).click();
   await page.waitForFunction(()=>document.querySelectorAll('[data-draft-row]').length===2 && !document.querySelector('[data-save=save]').disabled);
   assert.equal(review.items.length,2);
+  assert.equal(review.items[0].category,'البنوك');
+  assert.equal(review.items[0].observation,bankCustom);
+  assert.equal(await page.locator('#qa-custom-0').inputValue(),bankCustom,'saved custom note lost on reopen');
   await noOverflow(page);
   await page.screenshot({path:path.join(output,'desktop-draft.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
@@ -175,6 +209,8 @@ try {
     return XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]]);
   },bytes.toString('base64'));
   assert.equal(exported.length,2);
+  assert.equal(exported[0]['القسم'],'البنوك');
+  assert.equal(exported[0]['الملاحظة'],bankCustom);
   assert.equal(exported[0]['الحالة'],'مغلقة');
   assert.equal(exported[0]['رد المشرف'],'تمت مطابقة الحساب وإرفاق التسوية على الدرايف.');
   assert.equal(exported[1]['الملاحظة'],'مراجعة المستندات المرسلة من العميل');
@@ -199,6 +235,8 @@ try {
   const originalReply=review.items[0].reply;
   await page.getByRole('button',{name:'خيارات الملاحظة',exact:true}).first().click();
   await page.getByRole('button',{name:'تعديل الملاحظة',exact:true}).click();
+  assert.equal(await page.locator('#qa-observation-0 option:checked').textContent(),'أسباب أخرى');
+  assert.equal(await page.locator('#qa-custom-0').inputValue(),bankCustom);
   await page.locator('#qa-details-0').fill('تعديل غير محفوظ');
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'إلغاء',exact:true}).click();

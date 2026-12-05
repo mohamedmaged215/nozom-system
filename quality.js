@@ -8,6 +8,7 @@
     'البنوك': ['حركة البنك غير مكتملة','كشف حساب ناقص','تسمية الكشوف غير واضحة','رصيد البنك غير مطابق'],
     'أخرى': ['ملاحظة أخرى']
   };
+  const customObservation = '__custom_observation__';
   const statuses = { open:'مفتوحة', resolved:'تمت المعالجة', closed:'مغلقة' };
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const icon = name => `<i data-lucide="${name}" aria-hidden="true"></i>`;
@@ -144,28 +145,34 @@
         <button class="qa-primary" type="submit">${icon('plus')}بدء المراجعة</button></form>`);
     }
     function collect() {
-      draft=Array.from(root.querySelectorAll('[data-draft-row]')).map(row=>({
-        id:row.dataset.findingId || null,
-        client_id:row.querySelector('[name=client]').value,
-        category:row.querySelector('[name=category]').value,
-        observation:row.querySelector('[name=custom]')?.value || row.querySelector('[name=observation]').value,
-        details:row.querySelector('[name=details]').value
-      }));
+      draft=Array.from(root.querySelectorAll('[data-draft-row]')).map(row=>{
+        const custom=row.querySelector('[name=observation]').value===customObservation;
+        return {
+          id:row.dataset.findingId || null,
+          client_id:row.querySelector('[name=client]').value,
+          category:row.querySelector('[name=category]').value,
+          observation:custom?row.querySelector('[name=custom]').value:row.querySelector('[name=observation]').value,
+          custom,
+          details:row.querySelector('[name=details]').value
+        };
+      });
     }
     function draftRow(item,index) {
       const clients=data.clients.filter(c=>c.team_id===review.team_id);
       const category=item.category || '';
-      const values=catalog[category] || [];
-      const custom=category==='أخرى';
+      const values=(catalog[category] || []).filter(value=>value!=='ملاحظة أخرى');
+      const custom=!!category && (category==='أخرى' || item.custom || (!!item.observation && !values.includes(item.observation)));
+      const selected=custom?customObservation:item.observation;
+      const customText=category==='أخرى' && item.observation==='ملاحظة أخرى'?'':item.observation;
       return `<div class="qa-draft-row" data-draft-row="${index}" data-finding-id="${escape(item.id || '')}">
         <div><label for="qa-client-${index}">العميل</label><select id="qa-client-${index}" name="client" required>
         ${option('','اختر العميل',item.client_id)}${clients.map(c=>option(c.id,c.name,item.client_id)).join('')}</select></div>
         <div><label for="qa-category-${index}">القسم</label><select id="qa-category-${index}" name="category" required>
         ${option('','اختر القسم',category)}${Object.keys(catalog).map(c=>option(c,c,category)).join('')}</select></div>
         <div><label for="qa-observation-${index}">الملاحظة</label><select id="qa-observation-${index}" name="observation" required ${!category?'disabled':''}>
-        ${option('','اختر الملاحظة',item.observation)}${values.map(v=>option(v,v,custom?'ملاحظة أخرى':item.observation)).join('')}</select></div>
+        ${option('','اختر الملاحظة',selected)}${values.map(v=>option(v,v,selected)).join('')}${category?option(customObservation,'أسباب أخرى',selected):''}</select></div>
         <button type="button" class="qa-icon qa-remove" title="حذف الملاحظة" aria-label="حذف الملاحظة" data-action="remove" data-index="${index}">${icon('trash-2')}</button>
-        ${custom?`<div class="qa-draft-custom"><label for="qa-custom-${index}">الملاحظة المطلوبة</label><input id="qa-custom-${index}" name="custom" value="${escape(item.observation==='ملاحظة أخرى'?'':item.observation)}" maxlength="300" required></div>`:''}
+        <div class="qa-draft-custom"${custom?'':' hidden'}><label for="qa-custom-${index}">الملاحظة المطلوبة</label><input id="qa-custom-${index}" name="custom" value="${escape(custom?customText:'')}" maxlength="300"${custom?' required':' disabled'}></div>
         <div class="qa-draft-details"><label for="qa-details-${index}">التفاصيل (اختياري)</label><textarea id="qa-details-${index}" name="details" maxlength="4000">${escape(item.details)}</textarea></div></div>`;
     }
     function editor(title) {
@@ -259,8 +266,16 @@
       }else if(e.target.name==='category'){
         const title=root.querySelector('#qa-title').value;
         collect();
-        draft[Number(e.target.closest('[data-draft-row]').dataset.draftRow)].observation='';
+        const item=draft[Number(e.target.closest('[data-draft-row]').dataset.draftRow)];
+        item.observation='';item.custom=false;
         dirty=true;editor(title);
+      }else if(e.target.name==='observation'){
+        const row=e.target.closest('[data-draft-row]');
+        const custom=e.target.value===customObservation;
+        const input=row.querySelector('[name=custom]');
+        row.querySelector('.qa-draft-custom').hidden=!custom;
+        input.disabled=!custom;input.required=custom;
+        dirty=true;if(custom)input.focus();
       }
     });
     root.addEventListener('click',e=>{
@@ -334,7 +349,9 @@
         collect();const title=form.elements.title.value;
         const action=e.submitter?.dataset.save || 'save';
         if(action==='publish' && !draft.length){error('أضف ملاحظة قبل الإرسال');return;}
-        work(async()=>{await call(action,{review_id:review.id,updated_at:review.updated_at,title,items:draft});await open(review.id);});
+        if(draft.some(item=>!item.observation.trim())){error('اكتب الملاحظة المطلوبة');return;}
+        const items=draft.map(({custom,...item})=>item);
+        work(async()=>{await call(action,{review_id:review.id,updated_at:review.updated_at,title,items});await open(review.id);});
       }else if(form.matches('[data-reply]')){
         const item=review.items.find(i=>i.id===form.dataset.reply);
         work(async()=>{await call('respond',{review_id:review.id,finding_id:item.id,updated_at:item.updated_at,reply:form.elements.reply.value});await open(review.id);});
